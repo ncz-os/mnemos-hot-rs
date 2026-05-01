@@ -1,0 +1,42 @@
+[package]
+name = "mnemos_hot"
+version = "0.1.0"
+edition = "2021"
+authors = ["Jason Perlow <jperlow@gmail.com>"]
+description = "MNEMOS server-side hot-path Rust extensions exposed via pyo3"
+license = "Apache-2.0"
+repository = "https://github.com/mnemos-os/mnemos-hot-rs"
+readme = "README.md"
+
+[lib]
+name = "mnemos_hot"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Default: pure-Rust math only. cargo test/bench builds with no
+# Python dependency at all, so the test binary doesn't need libpython
+# at link time.
+default = []
+# Enabled by maturin during the Python wheel build. Pulls pyo3 in
+# AND drops its libpython link (so the resulting .so is loaded by
+# the importing interpreter at runtime).
+extension-module = ["dep:pyo3", "pyo3/extension-module"]
+
+[dependencies]
+# pyo3 is OPTIONAL — only pulled in when the `extension-module`
+# feature is on. Pure-Rust `cargo test` / `cargo bench` paths don't
+# need any Python install on the build host.
+pyo3 = { version = "0.22", features = ["abi3-py311"], optional = true }
+
+[dev-dependencies]
+criterion = "0.5"
+
+[[bench]]
+name = "cosine"
+harness = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
