@@ -19,6 +19,10 @@ __version__ = _ext.__version__
 cosine = _ext.cosine
 cosine_batch = _ext.cosine_batch
 top_k = _ext.top_k
+judge_deterministic_score = _ext.judge_deterministic_score
+normalize_embeddings = _ext.normalize_embeddings
+rerank_composite = _ext.rerank_composite
+sha256_batch = _ext.sha256_batch
 parse_embedding = _ext.parse_embedding
 
 __all__ = [
@@ -26,5 +30,9 @@ __all__ = [
     "cosine",
     "cosine_batch",
     "top_k",
+    "judge_deterministic_score",
+    "normalize_embeddings",
+    "rerank_composite",
+    "sha256_batch",
     "parse_embedding",
 ]

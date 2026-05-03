@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "mnemos_hot"
-version = "0.1.0"
+version = "0.2.0"
 description = "MNEMOS server-side hot-path Rust extensions"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }

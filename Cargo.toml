@@ -1,6 +1,6 @@
 [package]
 name = "mnemos_hot"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["Jason Perlow <jperlow@gmail.com>"]
 description = "MNEMOS server-side hot-path Rust extensions exposed via pyo3"
@@ -27,12 +27,17 @@ extension-module = ["dep:pyo3", "pyo3/extension-module"]
 # feature is on. Pure-Rust `cargo test` / `cargo bench` paths don't
 # need any Python install on the build host.
 pyo3 = { version = "0.22", features = ["abi3-py311"], optional = true }
+sha2 = "0.10"
 
 [dev-dependencies]
 criterion = "0.5"
 
 [[bench]]
 name = "cosine"
+harness = false
+
+[[bench]]
+name = "v02"
 harness = false
 
 [profile.release]
