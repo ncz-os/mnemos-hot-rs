@@ -14,7 +14,7 @@ fn bench_cosine_512(c: &mut Criterion) {
         bencher.iter(|| {
             // black_box prevents the optimizer from constant-folding the
             // result across iterations.
-            let r = cosine_one_pub(black_box(&a), black_box(&b));
+            let r = cosine_one(black_box(&a), black_box(&b));
             black_box(r)
         })
     });
@@ -34,7 +34,7 @@ fn bench_cosine_batch_1024_x_512(c: &mut Criterion) {
         bencher.iter(|| {
             let scores: Vec<f64> = cands
                 .iter()
-                .map(|c| cosine_one_pub(black_box(&q), black_box(c)))
+                .map(|c| cosine_one(black_box(&q), black_box(c)))
                 .collect();
             black_box(scores)
         })

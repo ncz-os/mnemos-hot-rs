@@ -36,6 +36,15 @@ pub fn cosine_one(a: &[f64], b: &[f64]) -> f64 {
     if a.is_empty() || b.is_empty() || a.len() != b.len() {
         return 0.0;
     }
+    let scale_a = a
+        .iter()
+        .fold(0.0_f64, |scale, value| scale.max(value.abs()));
+    let scale_b = b
+        .iter()
+        .fold(0.0_f64, |scale, value| scale.max(value.abs()));
+    if scale_a == 0.0 || scale_b == 0.0 {
+        return 0.0;
+    }
     let mut dot = 0.0_f64;
     let mut na = 0.0_f64;
     let mut nb = 0.0_f64;
@@ -44,14 +53,26 @@ pub fn cosine_one(a: &[f64], b: &[f64]) -> f64 {
     // — keeps the crate portable across the fleet's macOS arm64 + Linux
     // x86_64 + Linux arm64 build matrix.
     for i in 0..a.len() {
-        dot += a[i] * b[i];
-        na += a[i] * a[i];
-        nb += b[i] * b[i];
-    }
-    if na == 0.0 || nb == 0.0 {
-        return 0.0;
+        let scaled_a = a[i] / scale_a;
+        let scaled_b = b[i] / scale_b;
+        dot += scaled_a * scaled_b;
+        na += scaled_a * scaled_a;
+        nb += scaled_b * scaled_b;
     }
     dot / (na.sqrt() * nb.sqrt())
+}
+
+fn compare_scores_descending(a: &(usize, f64), b: &(usize, f64)) -> std::cmp::Ordering {
+    match (a.1.is_finite(), b.1.is_finite()) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        (false, false) => a.0.cmp(&b.0),
+        (true, true) => {
+            b.1.partial_cmp(&a.1)
+                .expect("finite scores are comparable")
+                .then_with(|| a.0.cmp(&b.0))
+        }
+    }
 }
 
 /// Score a query against N candidates and sort by descending cosine.
@@ -64,13 +85,8 @@ pub fn top_k_inner(query: &[f64], candidates: &[Vec<f64>], k: usize) -> Vec<(usi
         .enumerate()
         .map(|(i, c)| (i, cosine_one(query, c)))
         .collect();
-    // f64 isn't Ord — partial_cmp + unwrap_or(Equal) so NaN scores
-    // don't panic. Tie-break by lower index for stable output.
-    scores.sort_by(|a, b| {
-        b.1.partial_cmp(&a.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.0.cmp(&b.0))
-    });
+    // Non-finite scores rank last; equal scores favor lower indices.
+    scores.sort_by(compare_scores_descending);
     if k == 0 || k >= scores.len() {
         scores
     } else {
@@ -171,12 +187,19 @@ pub fn judge_deterministic_score_inner(
 
 pub fn normalize_embeddings_inner(mut vectors: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
     for vector in vectors.iter_mut() {
-        let norm = vector.iter().map(|value| value * value).sum::<f64>().sqrt();
-        if norm == 0.0 {
+        let scale = vector
+            .iter()
+            .fold(0.0_f64, |scale, value| scale.max(value.abs()));
+        if scale == 0.0 {
             continue;
         }
+        let scaled_norm = vector
+            .iter()
+            .map(|value| (value / scale).powi(2))
+            .sum::<f64>()
+            .sqrt();
         for value in vector.iter_mut() {
-            *value /= norm;
+            *value = (*value / scale) / scaled_norm;
         }
     }
     vectors
@@ -199,11 +222,7 @@ pub fn rerank_composite_inner(
             (i, weight_cos * cosine + weight_recency * recency)
         })
         .collect();
-    scores.sort_by(|a, b| {
-        b.1.partial_cmp(&a.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.0.cmp(&b.0))
-    });
+    scores.sort_by(compare_scores_descending);
     if k == 0 || k >= scores.len() {
         scores
     } else {
@@ -247,10 +266,14 @@ pub fn parse_embedding_text(text: &str) -> Result<Vec<f64>, &'static str> {
         return Ok(Vec::new());
     }
     let mut out: Vec<f64> = Vec::new();
-    for part in inner.split(',') {
+    let parts: Vec<&str> = inner.split(',').collect();
+    for (index, part) in parts.iter().enumerate() {
         let p = part.trim();
         if p.is_empty() {
-            continue;
+            if index + 1 == parts.len() {
+                continue;
+            }
+            return Err("empty element");
         }
         out.push(p.parse::<f64>().map_err(|_| "non-float element")?);
     }
@@ -332,6 +355,22 @@ mod tests {
     }
 
     #[test]
+    fn top_k_handles_large_finite_vectors_without_overflow() {
+        let q = vec![1e308, 1e308];
+        let cands = vec![vec![0.0, 1.0], vec![1e308, 1e308]];
+        let top1 = top_k_inner(&q, &cands, 1);
+        assert_eq!(top1[0].0, 1);
+        assert!((top1[0].1 - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn top_k_ranks_non_finite_scores_last() {
+        let q = vec![1.0, 0.0];
+        let cands = vec![vec![f64::INFINITY, 0.0], vec![1.0, 0.0]];
+        assert_eq!(top_k_inner(&q, &cands, 1)[0].0, 1);
+    }
+
+    #[test]
     fn parse_embedding_text_round_trip() {
         assert_eq!(parse_embedding_text("[]").unwrap(), Vec::<f64>::new());
         assert_eq!(parse_embedding_text("").unwrap(), Vec::<f64>::new());
@@ -341,6 +380,8 @@ mod tests {
         );
         // Trailing comma tolerated.
         assert_eq!(parse_embedding_text("[1.0, 2.0,]").unwrap(), vec![1.0, 2.0]);
+        assert!(parse_embedding_text("[1,,2]").is_err());
+        assert!(parse_embedding_text("[,]").is_err());
         // Invalid text → Err.
         assert!(parse_embedding_text("not an array").is_err());
         assert!(parse_embedding_text("[a, b]").is_err());
@@ -373,6 +414,15 @@ mod tests {
         assert!((out[0][0] - 0.6).abs() < 1e-12);
         assert!((out[0][1] - 0.8).abs() < 1e-12);
         assert_eq!(out[1], vec![0.0, 0.0]);
+    }
+
+    #[test]
+    fn normalize_embeddings_handles_extreme_finite_values() {
+        let out = normalize_embeddings_inner(vec![vec![1e308, 1e308], vec![1e-300, 0.0]]);
+        let expected = 1.0 / 2.0_f64.sqrt();
+        assert!((out[0][0] - expected).abs() < 1e-12);
+        assert!((out[0][1] - expected).abs() < 1e-12);
+        assert_eq!(out[1], vec![1.0, 0.0]);
     }
 
     #[test]
