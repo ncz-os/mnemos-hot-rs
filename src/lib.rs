@@ -32,9 +32,13 @@ use std::collections::HashSet;
 ///   * length mismatch  → 0.0 (safe default; never raises)
 ///   * empty vector     → 0.0
 ///   * zero norm either side → 0.0
+///   * non-finite component → NaN (so ranked results place it last)
 pub fn cosine_one(a: &[f64], b: &[f64]) -> f64 {
     if a.is_empty() || b.is_empty() || a.len() != b.len() {
         return 0.0;
+    }
+    if a.iter().chain(b).any(|value| !value.is_finite()) {
+        return f64::NAN;
     }
     let scale_a = a
         .iter()
@@ -368,6 +372,14 @@ mod tests {
         let q = vec![1.0, 0.0];
         let cands = vec![vec![f64::INFINITY, 0.0], vec![1.0, 0.0]];
         assert_eq!(top_k_inner(&q, &cands, 1)[0].0, 1);
+    }
+
+    #[test]
+    fn top_k_ranks_all_nan_candidate_below_finite_negative_score() {
+        let q = vec![1.0, 0.0];
+        let cands = vec![vec![f64::NAN, f64::NAN], vec![-1.0, 0.0]];
+        let top1 = top_k_inner(&q, &cands, 1);
+        assert_eq!(top1, vec![(1, -1.0)]);
     }
 
     #[test]
