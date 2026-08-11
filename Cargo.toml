@@ -7,6 +7,16 @@ description = "MNEMOS server-side hot-path Rust extensions exposed via pyo3"
 license = "Apache-2.0"
 repository = "https://github.com/mnemos-os/mnemos-hot-rs"
 readme = "README.md"
+include = [
+    "/src/**",
+    "/python/**",
+    "/benches/**",
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/pyproject.toml",
+    "/README.md",
+    "/bench_vs_python.py",
+]
 
 [lib]
 name = "mnemos_hot"
